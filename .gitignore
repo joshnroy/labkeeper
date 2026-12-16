@@ -1,0 +1,4 @@
+dist/
+/labkeeper
+*.deb
+*.tar.gz

@@ -1,0 +1,16 @@
+[Unit]
+Description=labkeeper: keeps lab machines on (peer wake, health reboot, hardware watchdog)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/labkeeper run -config /etc/labkeeper/config.yaml
+Restart=always
+RestartSec=5
+# Keep the out-of-memory killer away from labkeeper, so it can still
+# reboot a machine that is drowning in memory use.
+OOMScoreAdjust=-900
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,103 @@
+# labkeeper config. Use the SAME file on every machine.
+# Get each machine's mac and broadcast by running `labkeeper check` on it.
+lab: mylab
+
+# Start in dry run: labkeeper watches and logs what it would do, but sends
+# no automatic wakes and never reboots or power-cycles. Change to false once the status
+# page looks right on every machine for a day or two.
+dry_run: true
+
+listen: ":7171"            # status page: http://<any machine>:7171/
+secret_file: /etc/labkeeper/secret            # same file on every machine
+ui_password_file: /etc/labkeeper/ui-password  # password for page buttons
+
+# Turn each part on or off. Every part works on its own.
+features:
+  wake: true              # wake machines that are off or asleep (Wake-on-LAN)
+  watchdog: true          # keep the motherboard watchdog armed (frozen kernel)
+  health_reboot: true     # reboot when SSH, new programs or the disk keep failing
+  network_recovery: true  # restart networking, then reboot, when the network is lost
+  power_cycle: false      # power-cycle stuck machines through smart plugs (see power:)
+  status_page: true       # the web page on port 7171 (machines still talk either way)
+  buttons: true           # Wake, Pause, Resume and Power cycle on the page
+  slack_alerts: true      # also needs alerts.slack_webhook_file
+  panic_reboot: true      # labkeeper setup: reboot 10 s after a kernel panic
+  no_sleep: true          # labkeeper setup: stop the machine from ever sleeping
+
+machines:
+  # address: where the agent answers. A Tailscale address (100.x) is a good
+  #   choice because it doesn't change; a LAN address works too.
+  # broadcast: the machine's LAN broadcast. Only machines with the SAME
+  #   broadcast can wake each other, because routers drop wake packets.
+  - name: workstation-1
+    mac: "00:00:00:00:00:00"       # TODO from `labkeeper check` (the wired card)
+    address: 100.64.0.1            # TODO: its Tailscale address, or LAN address
+    broadcast: 192.168.0.255       # TODO from `labkeeper check`
+    note: desk by the window
+    # plug:                        # optional smart plug, for features.power_cycle
+    #   type: wiz
+    #   address: 192.168.0.50        # give the plug a fixed address in the router
+  - name: gpu-server-1
+    mac: "00:00:00:00:00:01"       # TODO
+    address: 192.168.0.21          # TODO: confirm, or use its Tailscale address
+    broadcast: 192.168.0.255        # TODO from `labkeeper check`
+    note: rack 1
+  - name: gpu-server-2
+    mac: "00:00:00:00:00:02"       # TODO
+    address: 192.168.0.22          # TODO
+    broadcast: 192.168.0.255        # TODO
+    note: rack 1
+  # Add other lab machines the same way, for example a laptop. A machine
+  # on Wi-Fi can still be watched and have its network restarted, but it
+  # can only be woken over a cable: use the wired card's mac.
+  # - name: laptop
+  #   mac: "00:00:00:00:00:03"     # TODO from `labkeeper check`
+  #   address: 100.x.x.x           # its Tailscale address if it has one
+  #   broadcast: 192.168.0.255     # TODO from `labkeeper check`
+
+peer:
+  check_every: 60s        # how often each machine checks the others
+  down_after: 3m          # no answer this long = off or asleep
+  wake_backoff: [5m, 10m, 20m, 40m]   # wait between wakes
+  wake_max_interval: 1h   # then once an hour
+  escalate_after_wakes: 2 # then mark "needs a person" (and Slack, if set)
+
+health:
+  check_every: 30s
+  reboot_after: 10m       # clean reboot after 10 minutes of failed checks
+  boot_grace: 15m         # never reboot in the first 15 minutes after boot
+  checks: [sshd, fork, disk]
+  min_reboot_gap: 1h
+  max_reboots_per_day: 3  # then stop and mark "needs a person"
+
+network:
+  # For a machine that stays on but loses its network (no SSH, peers see it
+  # as down). The network counts as working if the gateway answers ping, or
+  # any other lab machine answers, or a target below answers, so an outage
+  # beyond the router never restarts anything.
+  check_every: 30s
+  targets: ["1.1.1.1:443", "8.8.8.8:53"]
+  restart_after: 5m       # restart networking at 5 and 10 minutes without network
+  reboot_after: 20m       # then reboot (same pause, boot grace and limits as health)
+  restart_command: auto   # NetworkManager, else systemd-networkd, else netplan apply
+
+watchdog:
+  device: /dev/watchdog0
+  timeout: 5m             # chip resets the machine if the kernel freezes this long
+  module: auto            # iTCO_wdt on Intel, sp5100_tco on AMD
+
+power:
+  # Used only with features.power_cycle on, for machines with a plug:.
+  # A plugged machine needs "Restore on AC Power Loss" = Power On in its
+  # BIOS, and "Allow local communication" on in the WiZ app. Never put the
+  # router (or anything the plugs need) on a plug.
+  not_responding_after: 20m  # answers ping but nothing else this long
+  after_wakes: 3             # or still off after this many wakes
+  down_after: 30m            # with features.wake off: no answer this long
+  off_for: 15s               # plug stays off this long
+  min_gap: 1h                # at most one automatic cycle per machine per hour
+  max_per_day: 3             # then stop and mark "needs a person"
+  timeout: 3s
+
+alerts:
+  slack_webhook_file: ""  # optional: file holding a Slack incoming-webhook URL

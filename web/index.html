@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>labkeeper</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1d2330; --muted: #667085; --line: #e3e6ec;
+    --green: #1a7f4b; --green-bg: #e3f5ea; --amber: #9a6100; --amber-bg: #fdf1dc;
+    --red: #b42318; --red-bg: #fde7e5; --blue: #1f5fbf; --blue-bg: #e5eefc; --gray-bg: #eef0f3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b; --card: #1b2029; --text: #e6e9ef; --muted: #98a1b2; --line: #2b313d;
+      --green: #5fd39a; --green-bg: #173828; --amber: #f2b85b; --amber-bg: #3a2c12;
+      --red: #ff8a80; --red-bg: #3d1a18; --blue: #8ab4ff; --blue-bg: #18273f; --gray-bg: #262c37;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 18px 24px 8px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; }
+  h1 { font-size: 20px; margin: 0; }
+  .sub { color: var(--muted); }
+  .banner { margin: 8px 24px 0; padding: 10px 14px; border-radius: 8px; background: var(--amber-bg); color: var(--amber); }
+  .summary { padding: 8px 24px 0; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; padding: 16px 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .card.attn { border-color: var(--red); }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .name { font-weight: 600; font-size: 16px; }
+  .note { color: var(--muted); font-size: 12px; }
+  .pill { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .s-up, .s-self { background: var(--green-bg); color: var(--green); }
+  .s-agent-down, .s-unreachable, .s-unknown { background: var(--amber-bg); color: var(--amber); }
+  .s-down, .s-not-responding { background: var(--red-bg); color: var(--red); }
+  .detail { color: var(--muted); font-size: 13px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; font-size: 13px; }
+  dt { color: var(--muted); }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  .bad { color: var(--red); font-weight: 600; }
+  .warn { color: var(--amber); }
+  .good { color: var(--green); }
+  .bar { height: 6px; background: var(--gray-bg); border-radius: 3px; overflow: hidden; margin-top: 3px; }
+  .bar > span { display: block; height: 100%; background: var(--blue); }
+  .gpu { font-size: 12px; margin-top: 2px; }
+  .flag { padding: 8px 10px; border-radius: 6px; font-size: 13px; }
+  .flag.paused { background: var(--blue-bg); color: var(--blue); }
+  .flag.attn { background: var(--red-bg); color: var(--red); }
+  .flag.wake { background: var(--amber-bg); color: var(--amber); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
+  button { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line);
+           background: var(--gray-bg); color: var(--text); cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  section.events { padding: 0 24px 32px; }
+  h2 { font-size: 15px; margin: 8px 0; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; }
+  tr:last-child td { border-bottom: 0; }
+  .err { margin: 8px 24px; color: var(--red); }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">labkeeper</h1>
+  <span class="sub" id="seen"></span>
+</header>
+<div id="banner"></div>
+<div class="summary" id="summary"></div>
+<div class="err" id="err"></div>
+<div class="grid" id="grid"></div>
+<section class="events">
+  <h2>Recent events</h2>
+  <table><thead><tr><th style="width:150px">When</th><th style="width:140px">Machine</th><th>What happened</th></tr></thead>
+  <tbody id="events"></tbody></table>
+</section>
+<script>
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const stateLabel = {self: "this machine", up: "on", "agent-down": "on, agent off", "not-responding": "frozen?",
+                    unreachable: "not answering", down: "off or asleep", unknown: "checking"};
+function ago(t) {
+  if (!t) return "";
+  const s = Math.round((Date.now() - new Date(t)) / 1000);
+  if (s < 60) return s + "s ago";
+  if (s < 3600) return Math.round(s / 60) + " min ago";
+  if (s < 86400) return Math.round(s / 3600) + " h ago";
+  return Math.round(s / 86400) + " d ago";
+}
+function when(t) { return t ? new Date(t).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : ""; }
+function dur(sec) {
+  sec = Math.round(sec); const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
+}
+function pct(used, total) { return total ? Math.round(100 * used / total) : 0; }
+
+let FEATURES = {};
+async function act(kind, machine) {
+  if (kind === "powercycle" && !confirm(`Cut power to ${machine} for a few seconds, then turn it back on? Anything unsaved on it is lost.`)) return;
+  let pw = sessionStorage.getItem("lkpw");
+  if (!pw) { pw = prompt("Lab password"); if (!pw) return; }
+  const body = {machine};
+  let by = localStorage.getItem("lkname") || "";
+  if (kind === "pause") {
+    const h = prompt(`Pause ${machine} for how long? (like 8h or 3d)`, "8h"); if (!h) return;
+    body.for = /^\d+d$/.test(h) ? (parseInt(h) * 24) + "h" : h;
+    body.reason = prompt("Why? (shown to everyone)", "") || "";
+  }
+  if (!by) { by = prompt("Your name (shown in the log)", "") || ""; localStorage.setItem("lkname", by); }
+  body.by = by;
+  const r = await fetch("/api/" + kind, {method: "POST", headers: {"Content-Type": "application/json", "X-Labkeeper-Password": pw}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 403) { sessionStorage.removeItem("lkpw"); alert(j.error || "Not allowed"); return; }
+  if (!r.ok) { alert(j.error || ("Failed: " + r.status)); return; }
+  sessionStorage.setItem("lkpw", pw);
+  if (kind === "powercycle") alert(j.ok || "Power cycle started");
+  if (kind !== "wake" && kind !== "powercycle" && j.not_reached && j.not_reached.length) alert("Saved. Not reachable right now: " + j.not_reached.join(", ") + ". They'll learn about it when they're back.");
+  load();
+}
+
+function card(m, self) {
+  const i = m.info, live = m.state === "up" || m.state === "self";
+  let rows = "";
+  if (i && live) {
+    const memUsed = i.mem_total_mb - i.mem_avail_mb;
+    rows += `<dt>Up for</dt><dd>${dur(i.uptime_sec)}</dd>`;
+    if (i.addresses && i.addresses.length) rows += `<dt>Addresses</dt><dd>${i.addresses.map(esc).join("<br>")}</dd>`;
+    if (m.ssh) rows += `<dt>SSH</dt><dd>${m.ssh === "ok" ? '<span class="good">answering</span>' : `<span class="bad">${esc(m.ssh)}</span>`}</dd>`;
+    rows += `<dt>Load</dt><dd>${i.load1.toFixed(2)} on ${i.cpus} CPUs</dd>`;
+    rows += `<dt>Memory</dt><dd>${(memUsed/1024).toFixed(0)} of ${(i.mem_total_mb/1024).toFixed(0)} GB<div class="bar"><span style="width:${pct(memUsed, i.mem_total_mb)}%"></span></div></dd>`;
+    rows += `<dt>Disk free</dt><dd>${i.disk_free_gb.toFixed(0)} of ${i.disk_total_gb.toFixed(0)} GB</dd>`;
+    if (i.gpus && i.gpus.length) rows += `<dt>GPUs</dt><dd>${i.gpus.map(g => `<div class="gpu">${esc(g.name)}: ${g.util_pct}% · ${(g.mem_used_mb/1024).toFixed(1)}/${(g.mem_total_mb/1024).toFixed(0)} GB · ${g.temp_c}°C</div>`).join("")}</dd>`;
+    const w = i.wake_on_lan || "";
+    if (FEATURES.wake !== false) rows += `<dt>Wake-on-LAN</dt><dd>${w.includes("g") ? '<span class="good">on</span>' : w ? `<span class="bad">off (${esc(w)})</span>` : '<span class="warn">unknown</span>'} ${esc(i.nic)}</dd>`;
+    if (FEATURES.watchdog !== false) rows += `<dt>Watchdog</dt><dd>${esc(i.watchdog)}</dd>`;
+    const h = i.health;
+    if (h) {
+      let ht = h.ok ? '<span class="good">ok</span>' : `<span class="bad">failing since ${when(h.failing_since)}</span>`;
+      if (!h.ok && h.reboot_at) ht += `<br>reboot at ${when(h.reboot_at)}`;
+      if (h.note) ht += `<br><span class="warn">${esc(h.note)}</span>`;
+      rows += `<dt>Health</dt><dd>${ht}</dd>`;
+    }
+    const n = i.network;
+    if (n) {
+      let nt = n.ok ? '<span class="good">ok</span>' : n.failing_since ? `<span class="bad">lost since ${when(n.failing_since)}</span>` : '<span class="warn">not working</span>';
+      if (n.interface) nt += ` ${esc(n.interface)}${n.wifi ? " (Wi-Fi)" : ""}`;
+      if (n.detail) nt += `<br><span class="sub">${esc(n.detail)}</span>`;
+      if (!n.ok && n.restart_at) nt += `<br>restart networking at ${when(n.restart_at)}`;
+      if (!n.ok && n.reboot_at) nt += `<br>reboot at ${when(n.reboot_at)}`;
+      if (n.note) nt += `<br><span class="warn">${esc(n.note)}</span>`;
+      rows += `<dt>Network</dt><dd>${nt}</dd>`;
+    }
+  } else if (m.last_seen) {
+    rows += `<dt>Last seen</dt><dd>${when(m.last_seen)} (${ago(m.last_seen)})</dd>`;
+  }
+  if (m.plug) rows += `<dt>Smart plug</dt><dd>${m.plug === "on" ? '<span class="good">on</span>' : m.plug === "off" ? '<span class="bad">off</span>' : `<span class="warn">${esc(m.plug)}</span>`}</dd>`;
+  let flags = "";
+  if (m.paused) flags += `<div class="flag paused">Paused until ${when(m.paused.until)}${m.paused.reason ? " · " + esc(m.paused.reason) : ""}${m.paused.by ? " · " + esc(m.paused.by) : ""}</div>`;
+  if (m.state === "down" && !m.paused && FEATURES.wake !== false) flags += `<div class="flag wake">${m.wakes} wake${m.wakes == 1 ? "" : "s"} sent${m.next_wake ? ", next " + when(m.next_wake) : ""}${m.sender ? " by " + esc(m.sender) : " · no machine on its subnet can wake it"}</div>`;
+  if (m.needs_attention) flags += `<div class="flag attn">Needs a person: check its power, cable and BIOS.</div>`;
+  let btns = "";
+  if (FEATURES.buttons !== false) {
+    if (m.name !== self && !live && FEATURES.wake !== false) btns += `<button onclick="act('wake','${esc(m.name)}')">Wake now</button>`;
+    if (m.name !== self && m.plug && FEATURES.power_cycle) btns += `<button onclick="act('powercycle','${esc(m.name)}')">Power cycle</button>`;
+    btns += m.paused ? `<button onclick="act('resume','${esc(m.name)}')">Resume</button>` : `<button onclick="act('pause','${esc(m.name)}')">Pause</button>`;
+  }
+  return `<div class="card${m.needs_attention ? " attn" : ""}">
+    <div class="top"><div><div class="name">${esc(m.name)}</div>${m.note ? `<div class="note">${esc(m.note)}</div>` : ""}</div>
+    <span class="pill s-${esc(m.state)}">${esc(stateLabel[m.state] || m.state)}</span></div>
+    ${m.detail && !live ? `<div class="detail">${esc(m.detail)}</div>` : ""}
+    ${rows ? `<dl>${rows}</dl>` : ""}${flags}
+    <div class="actions">${btns}</div></div>`;
+}
+
+async function load() {
+  try {
+    const r = await fetch("/api/cluster", {cache: "no-store"});
+    const c = await r.json();
+    FEATURES = c.features || {};
+    document.title = c.lab + " · labkeeper";
+    document.getElementById("title").textContent = c.lab + " machines";
+    document.getElementById("seen").textContent = `as seen from ${c.self} · labkeeper ${c.version} · updated ${new Date().toLocaleTimeString()}`;
+    document.getElementById("banner").innerHTML = c.dry_run ? '<div class="banner">Dry run: labkeeper is watching and logging only. It sends no automatic wakes, reboots or power cycles. The buttons still work.</div>' : "";
+    const on = c.machines.filter(m => m.state === "up" || m.state === "self").length;
+    document.getElementById("summary").textContent = `${on} of ${c.machines.length} on`;
+    document.getElementById("grid").innerHTML = c.machines.map(m => card(m, c.self)).join("");
+    document.getElementById("events").innerHTML = (c.events || []).slice(0, 60).map(e =>
+      `<tr><td>${when(e.at)}</td><td>${esc(e.machine)}</td><td>${esc(e.text)}</td></tr>`).join("") || '<tr><td colspan="3">Nothing yet</td></tr>';
+    document.getElementById("err").textContent = "";
+  } catch (e) {
+    document.getElementById("err").textContent = "Can't reach this machine's agent: " + e;
+  }
+}
+load();
+setInterval(load, 10000);
+</script>
+</body>
+</html>
