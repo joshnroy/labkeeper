@@ -2,3 +2,5 @@ dist/
 /labkeeper
 *.deb
 *.tar.gz
+.toolchain/
+.build/

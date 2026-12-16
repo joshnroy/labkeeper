@@ -66,8 +66,14 @@ Save and exit (F10). The watchdog chip needs no BIOS setting on most boards.
 sudo apt install ./labkeeper_0.2.0~prototype_amd64.deb
 ```
 
-The .deb is attached to each GitHub release, or build it with
-`sh packaging/build.sh`. It installs `/usr/bin/labkeeper` and a systemd service, but doesn't start until
+Build the .deb on the machine itself (see Building below):
+
+```
+git clone https://github.com/joshnroy/labkeeper && cd labkeeper
+make build      # writes dist/labkeeper_<version>_amd64.deb
+```
+
+It installs `/usr/bin/labkeeper` and a systemd service, but doesn't start until
 it has a config and a secret.
 
 ## 3. Check the machine (each machine)
@@ -258,6 +264,13 @@ Never put the router, or anything the plugs need, on a plug.
 ## Building
 
 ```
-sh packaging/build.sh      # needs Go 1.22+; writes dist/
-go test ./...
+make build    # same as: sh packaging/build.sh
+make test
 ```
+
+Works on Linux and macOS. The first build downloads the Go version named in
+`go.mod` into `.toolchain/` inside the repo and uses only that, so nothing is
+installed system-wide and the system Go (if any) doesn't matter. Needs `curl`,
+`tar` and `make`. The output is always a Linux binary (`GOARCH=arm64` for ARM).
+On Debian or Ubuntu you also get a .deb; on a Mac you get the tarball, which
+you copy to the Linux machine. Delete `.toolchain/` to remove the toolchain.
