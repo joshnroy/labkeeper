@@ -1,4 +1,4 @@
-# labkeeper (prototype 0.2.0)
+# labkeeper (prototype 0.3.0)
 
 labkeeper keeps a small group of Linux machines on, with no central server.
 One small program runs on every machine. Every part can be turned on or off
@@ -33,7 +33,9 @@ There is no central server. All machines share one config file and one secret.
 Machines never reboot each other over the network: each one recovers itself,
 and the others only wake it or, with plugs, power-cycle it.
 
-Linux only for now (tested on Ubuntu-style systems with systemd).
+Linux only for now (tested on Ubuntu-style systems with systemd). labkeeper is
+written in Python (3.10 or newer) and installs into its own environment, so it
+doesn't touch the system Python or any other Python on the machine.
 
 ## 1. BIOS, on each machine (in person, once)
 
@@ -60,21 +62,35 @@ Usual places:
 
 Save and exit (F10). The watchdog chip needs no BIOS setting on most boards.
 
-## 2. Install the package (each machine)
+## 2. Install labkeeper (each machine)
 
 ```
-sudo apt install ./labkeeper_0.2.0~prototype_amd64.deb
+git clone https://github.com/joshnroy/labkeeper && cd labkeeper && sudo ./packaging/install.sh
 ```
 
-Build the .deb on the machine itself (see Building below):
+The installer makes a Python environment just for labkeeper in
+`/opt/labkeeper/venv`. If [uv](https://docs.astral.sh/uv/) is installed it
+uses uv, which also brings its own Python 3.12 (kept in
+`/opt/labkeeper/python`); otherwise it uses the system's `python3 -m venv`
+(on Debian or Ubuntu that needs `sudo apt install python3-venv`). The only
+library labkeeper uses, PyYAML, is pinned in `requirements.lock`.
+
+It links `/usr/local/bin/labkeeper` to the environment, installs the systemd
+service, makes `/etc/labkeeper` and `/var/lib/labkeeper`, and puts the example
+config and this README in `/usr/share/labkeeper`. The service doesn't start
+until it has a config and a secret. labkeeper also needs `ethtool` for
+Wake-on-LAN (`sudo apt install ethtool`); the installer says so if it's
+missing.
+
+To upgrade, pull and run the installer again; it replaces labkeeper in place
+and restarts the service if it is set up:
 
 ```
-git clone https://github.com/joshnroy/labkeeper && cd labkeeper
-make build      # writes dist/labkeeper_<version>_amd64.deb
+cd labkeeper && git pull && sudo ./packaging/install.sh
 ```
 
-It installs `/usr/bin/labkeeper` and a systemd service, but doesn't start until
-it has a config and a secret.
+If an older labkeeper was installed from a .deb, remove that first with
+`sudo apt remove labkeeper` (your files in `/etc/labkeeper` stay).
 
 ## 3. Check the machine (each machine)
 
@@ -175,12 +191,18 @@ Or use the buttons on the status page.
 
 ```
 sudo labkeeper setup -undo
-sudo apt remove labkeeper
+sudo ./packaging/uninstall.sh      # from the clone
 ```
+
+This stops and removes the service, `/opt/labkeeper` and
+`/usr/local/bin/labkeeper`. It keeps `/etc/labkeeper` (config and secret) and
+`/var/lib/labkeeper` (state); delete them yourself if you want them gone.
 
 ## Limits of this prototype
 
-- Linux only. Windows would need its own service and has no watchdog chip access.
+- The agent runs on Linux only. On a Mac, `labkeeper version`, `labkeeper check`
+  (the config part) and the tests work, but `run` and `setup` refuse.
+  Windows would need its own service and has no watchdog chip access.
 - Plain HTTP on port 7171: anyone who can reach the port can read the status
   page. Buttons need the lab password; machine-to-machine changes are signed
   with the shared secret.
@@ -261,16 +283,20 @@ To set up a WiZ plug:
 Check that the plug's rating covers the machine (WiZ US plugs: 15 A, 1875 W).
 Never put the router, or anything the plugs need, on a plug.
 
-## Building
+## Development
 
 ```
-make build    # same as: sh packaging/build.sh
-make test
+make dev     # makes ./.venv (with uv if installed, else python3 -m venv), installs labkeeper editable plus pytest
+make test    # runs the tests in ./.venv
 ```
 
-Works on Linux and macOS. The first build downloads the Go version named in
-`go.mod` into `.toolchain/` inside the repo and uses only that, so nothing is
-installed system-wide and the system Go (if any) doesn't matter. Needs `curl`,
-`tar` and `make`. The output is always a Linux binary (`GOARCH=arm64` for ARM).
-On Debian or Ubuntu you also get a .deb; on a Mac you get the tarball, which
-you copy to the Linux machine. Delete `.toolchain/` to remove the toolchain.
+Works on Linux and macOS with Python 3.10 or newer. The code is in
+`src/labkeeper/`, one module per part: `config`, `monitor` (probing and waking
+the other machines), `health`, `network`, `watchdog`, `wol`, `power` (smart
+plugs), `api` (status page and HTTP API), `state`, `sysinfo`, `setup` (setup
+and check) and `cli` (the `labkeeper` command). The status page is
+`src/labkeeper/web/index.html`. The tests use a fake clock and fake machines
+and plugs, so they need no root and no network.
+
+You can also run the command from the clone without installing it, for
+example `.venv/bin/labkeeper check -config packaging/config.example.yaml`.

@@ -1,6 +1,11 @@
+.venv/
+__pycache__/
+*.egg-info
 dist/
-/labkeeper
-*.deb
-*.tar.gz
+build/
 .toolchain/
 .build/
+.pytest_cache/
+.ruff_cache/
+*.deb
+*.tar.gz

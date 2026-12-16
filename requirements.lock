@@ -1,0 +1,2 @@
+# The one runtime dependency, pinned. install.sh and `make dev` install from this file.
+PyYAML==6.0.2

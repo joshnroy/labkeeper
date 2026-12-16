@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "labkeeper"
+version = "0.3.0"
+description = "Keeps lab machines on: wakes machines that are off or asleep, and reboots its own machine when it hangs."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["PyYAML==6.0.2"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+labkeeper = "labkeeper.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/labkeeper"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/labkeeper", "tests", "packaging", "README.md", "requirements.lock", "Makefile"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
